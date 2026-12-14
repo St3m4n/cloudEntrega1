@@ -5,7 +5,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 template = json.loads((root / 'infra/aws/cloudformation.json').read_text(encoding='utf-8'))
-template['Description'] = 'Pedidos360 entrega 2: three EC2 (apps, RabbitMQ, Kafka), existing lab profile, Oracle and JWT API. Billable.'
+template['Description'] = 'Pedidos360: three EC2 (apps + React front, RabbitMQ cluster, Kafka cluster), existing lab profile, Oracle and JWT API. Billable.'
 p = template['Parameters']
 del p['PrivateSubnets']
 p.update({

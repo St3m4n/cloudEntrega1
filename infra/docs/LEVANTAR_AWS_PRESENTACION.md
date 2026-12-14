@@ -2,11 +2,13 @@
 
 Este procedimiento corresponde a la rama entrega2 y a una cuenta AWS Learner Lab en us-east-1. Levanta el MVP de tres EC2:
 
-- ec2-apps: los ocho microservicios y Mailpit.
-- ec2-mq: un RabbitMQ con Management UI.
+- ec2-apps: los ocho microservicios, el front React (nginx, puerto 8081) y Mailpit.
+- ec2-mq: clúster RabbitMQ de dos nodos (5672 y 5673) con Management UI.
 - ec2-kafka: tres ZooKeeper, tres brokers Kafka (9092-9094) y Kafka UI.
 
-La configuración permite probar la entrega 2. La pauta semestral final exige dos nodos RabbitMQ y tres brokers Kafka con tres réplicas; esos componentes no están en esta rama MVP. No presentes este entorno como el clúster final sin completar esa ampliación.
+Corresponde a la versión final (entrega transversal): dos nodos RabbitMQ en clúster, tres brokers Kafka con tres réplicas y el front publicado en AWS.
+
+Imágenes: `publish-images.ps1` construye los ocho servicios y `web` (el front). Para `web` lee los IDs públicos de Entra desde tmp/lab/inputs.json.
 
 El procedimiento crea recursos con costo. Inícialo con tiempo, porque RDS Oracle puede tardar entre 20 y 40 minutos. No dejes el entorno activo fuera del ensayo o la presentación.
 
@@ -178,7 +180,9 @@ python scripts/deploy_lab.py command --service apps --command "cd /opt/pedidos36
 python scripts/deploy_lab.py command --service apps --command "curl -fsS http://localhost:8080/actuator/health"
 ~~~
 
-En ec2-mq deben estar saludables RabbitMQ y Management. En ec2-kafka deben estar saludables Zookeeper, Kafka, init-topics y Kafka UI. En ec2-apps deben estar levantados BFF, Catalog, Orders, Audit, Report, Notify, Rabbit Admin, Kafka Admin y Mailpit.
+En ec2-mq deben estar saludables rabbit1 y rabbit2; `docker compose --env-file .env exec rabbit1 rabbitmqctl cluster_status` debe listar ambos como running y `rabbitmqctl list_queues name type members` debe mostrar las seis colas quorum con los dos nodos como miembros. En ec2-kafka deben estar saludables Zookeeper, Kafka, init-topics y Kafka UI. En ec2-apps deben estar levantados BFF, Catalog, Orders, Audit, Report, Notify, Rabbit Admin, Kafka Admin, Web y Mailpit.
+
+Si se pasa un RabbitMQ existente de un nodo a dos, despliega mq y luego apps sin pausa. Si una app vieja alcanza a declarar las colas con tamaño 1, notify registrará `PRECONDITION_FAILED ... x-quorum-initial-group-size`: borra las seis colas vacías con `rabbitmqctl delete_queue` y reinicia notify, rabbit-admin y orders.
 
 Obtén la URL del API Gateway:
 
@@ -187,7 +191,9 @@ $apiUrl = aws cloudformation describe-stacks --stack-name pedidos360-lab --profi
 $apiUrl
 ~~~
 
-El script prepare actualiza frontend-pedidos360/.env.local con esa URL. Levanta React en otra terminal:
+El front publicado está en el output WebUrl (la misma URL del API terminada en /). La primera vez registra `<WebUrl>redirect.html` como redirect URI de tipo SPA en el registro de aplicación de Entra (Authentication); sin eso el login muestra un error de redirect URI. La URL cambia si se recrea el stack.
+
+Para desarrollo, prepare también actualiza frontend-pedidos360/.env.local con la URL del API. Levanta React en local en otra terminal:
 
 ~~~powershell
 Set-Location frontend-pedidos360

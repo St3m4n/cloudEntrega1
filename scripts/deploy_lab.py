@@ -68,6 +68,8 @@ elif args.action in ('deploy', 'command'):
         files = {'lab_remote.py': (root / 'scripts/lab_remote.py').read_text(encoding='utf-8')}
         if service in ('mq', 'kafka'):
             files['compose.yml'] = (root / ('infra/' + service + '/compose.yml')).read_text(encoding='utf-8')
+            if service == 'mq':
+                files['rabbitmq.conf'] = (root / 'infra/mq/rabbitmq.conf').read_text(encoding='utf-8')
         elif service != 'init-db':
             if service != 'apps':
                 raise ValueError('Deploy apps as one Compose; individual services share ec2-apps.')

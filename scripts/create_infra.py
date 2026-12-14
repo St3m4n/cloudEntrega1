@@ -1,4 +1,4 @@
-"""Generate the deployment: three EC2, grouped apps, one RabbitMQ and a three-broker Kafka cluster with a three-node ZooKeeper ensemble."""
+"""Generate the deployment: three EC2, grouped apps plus the React front (nginx), a two-node RabbitMQ cluster and a three-broker Kafka cluster with a three-node ZooKeeper ensemble."""
 from pathlib import Path
 import json
 root=Path(__file__).resolve().parents[1]
@@ -6,11 +6,23 @@ def write(path,data):
     p=root/path;p.parent.mkdir(parents=True,exist_ok=True)
     p.write_text(json.dumps(data,indent=2)+'\n' if isinstance(data,dict) else data,encoding='utf-8')
 
-mq={'services':{},'volumes':{'rabbit1':{}}}
-for i in (1,):
-    mq['services'][f'rabbit{i}']={'image':'rabbitmq:4.1-management','hostname':f'rabbit{i}','restart':'unless-stopped','environment':{'RABBITMQ_NODENAME':f'rabbit@rabbit{i}','RABBITMQ_ERLANG_COOKIE':'${RABBIT_COOKIE:?set RABBIT_COOKIE}','RABBITMQ_DEFAULT_USER':'${RABBIT_USER:-pedidos360}','RABBITMQ_DEFAULT_PASS':'${RABBIT_PASSWORD:?set RABBIT_PASSWORD}'},'volumes':[f'rabbit{i}:/var/lib/rabbitmq'],'healthcheck':{'test':['CMD','rabbitmq-diagnostics','-q','ping'],'interval':'10s','timeout':'10s','retries':12}}
+# Clúster RabbitMQ de dos nodos: comparten la cookie de Erlang y se descubren con classic_config.
+# Las colas son quorum con tamaño 2 (RABBIT_QUORUM_SIZE), así que cada cola queda replicada en ambos nodos.
+RABBIT_NODES=(1,2)
+mq={'services':{},'volumes':{}}
+for i in RABBIT_NODES:
+    mq['volumes'][f'rabbit{i}']={}
+    mq['services'][f'rabbit{i}']={'image':'rabbitmq:4.1-management','hostname':f'rabbit{i}','restart':'unless-stopped','environment':{'RABBITMQ_NODENAME':f'rabbit@rabbit{i}','RABBITMQ_ERLANG_COOKIE':'${RABBIT_COOKIE:?set RABBIT_COOKIE}','RABBITMQ_DEFAULT_USER':'${RABBIT_USER:-pedidos360}','RABBITMQ_DEFAULT_PASS':'${RABBIT_PASSWORD:?set RABBIT_PASSWORD}'},'volumes':[f'rabbit{i}:/var/lib/rabbitmq','./rabbitmq.conf:/etc/rabbitmq/conf.d/20-cluster.conf:ro'],'healthcheck':{'test':['CMD','rabbitmq-diagnostics','-q','ping'],'interval':'10s','timeout':'10s','retries':12}}
     mq['services'][f'rabbit{i}']['ports']=[f'{5672+i-1}:5672',f'${{MANAGEMENT_BIND:-127.0.0.1}}:{15672+i-1}:15672']
+mq['services']['rabbit2']['depends_on']={'rabbit1':{'condition':'service_healthy'}}
 write('infra/mq/compose.yml',mq)
+write('infra/mq/rabbitmq.conf','\n'.join(['# Formación del clúster: cada nodo conoce a los demás y se une al arrancar.',
+    'cluster_formation.peer_discovery_backend = classic_config',
+    *[f'cluster_formation.classic_config.nodes.{i} = rabbit@rabbit{i}' for i in RABBIT_NODES],
+    f'cluster_formation.target_cluster_size_hint = {len(RABBIT_NODES)}',
+    # Con dos nodos ninguno tiene mayoría: autoheal evita que una partición pause el clúster completo.
+    'cluster_partition_handling = autoheal',
+    'default_queue_type = quorum','']))
 
 kafka={'services':{},'volumes':{}}
 BROKERS=(1,2,3)
@@ -52,6 +64,8 @@ for name,port in services:
     aws_apps['volumes'][name+'-data']={}
 aws_apps['services']['bff']['ports']=['8080:8080']
 aws_apps['services']['mailpit']={'image':'axllent/mailpit:v1.24','restart':'unless-stopped','ports':['127.0.0.1:8025:8025'],'mem_limit':'128m'}
+# Front React compilado y servido por nginx; el ALB le envía todo lo que no es /api.
+aws_apps['services']['web']={'image':'${IMAGE_REPOSITORY:?set repository}/web:${IMAGE_TAG:-1.0.0}','restart':'unless-stopped','ports':['8081:8081'],'mem_limit':'64m','logging':{'driver':'json-file','options':{'max-size':'10m','max-file':'3'}}}
 write('infra/apps/compose.yml',aws_apps)
 
 local['services']['mailpit']={'image':'axllent/mailpit:v1.24','ports':['127.0.0.1:8025:8025']}
@@ -62,8 +76,8 @@ for name,service in mq['services'].items():
 local['services'].update(copy.deepcopy(kafka['services']))
 local['volumes'].update(mq['volumes']);local['volumes'].update(kafka['volumes'])
 for name,_ in services:
-    env=local['services'][name]['environment'];env['RABBIT_ADDRESSES']='rabbit1:5672';env['RABBIT_MANAGEMENT_URL']='http://rabbit1:15672';env['KAFKA_BOOTSTRAP_SERVERS']=bootstrap
-    local['services'][name]['depends_on']={'rabbit1':{'condition':'service_healthy'},'init-topics':{'condition':'service_completed_successfully'}}
+    env=local['services'][name]['environment'];env['RABBIT_ADDRESSES']=','.join(f'rabbit{i}:5672' for i in RABBIT_NODES);env['RABBIT_QUORUM_SIZE']=str(len(RABBIT_NODES));env['APP_RABBIT_QUORUM_SIZE']=str(len(RABBIT_NODES));env['RABBIT_MANAGEMENT_URL']='http://rabbit1:15672';env['KAFKA_BOOTSTRAP_SERVERS']=bootstrap
+    local['services'][name]['depends_on']={**{f'rabbit{i}':{'condition':'service_healthy'} for i in RABBIT_NODES},'init-topics':{'condition':'service_completed_successfully'}}
 local['services']['bff']['ports']=['127.0.0.1:${BFF_HOST_PORT:-8080}:8080']
 write('infra/local/compose.yml',local)
 
@@ -75,7 +89,7 @@ t={'AWSTemplateFormatVersion':'2010-09-09','Description':'Pedidos360: three EC2 
 r=t['Resources']
 for name in ('AppSG','BrokerSG','DatabaseSG','AlbSG','LinkSG'):
     r[name]={'Type':'AWS::EC2::SecurityGroup','Properties':{'GroupDescription':'Pedidos360 '+name,'VpcId':ref('VpcId')}}
-for name,target,source,port,end in [('AlbToBff','AppSG','AlbSG',8080,8080),('LinkToAlb','AlbSG','LinkSG',80,80),('OracleFromApps','DatabaseSG','AppSG',1521,1521),('AmqpFromApps','BrokerSG','AppSG',5672,5672),('RabbitManagementFromApps','BrokerSG','AppSG',15672,15672),('KafkaFromApps','BrokerSG','AppSG',9092,9094)]:
+for name,target,source,port,end in [('AlbToBff','AppSG','AlbSG',8080,8080),('AlbToWeb','AppSG','AlbSG',8081,8081),('LinkToAlb','AlbSG','LinkSG',80,80),('OracleFromApps','DatabaseSG','AppSG',1521,1521),('AmqpFromApps','BrokerSG','AppSG',5672,5672+len(RABBIT_NODES)-1),('RabbitManagementFromApps','BrokerSG','AppSG',15672,15672),('KafkaFromApps','BrokerSG','AppSG',9092,9094)]:
     r[name]={'Type':'AWS::EC2::SecurityGroupIngress','Properties':{'GroupId':ref(target),'SourceSecurityGroupId':ref(source),'IpProtocol':'tcp','FromPort':port,'ToPort':end}}
 r['Ec2Role']={'Type':'AWS::IAM::Role','Properties':{'AssumeRolePolicyDocument':{'Version':'2012-10-17','Statement':[{'Effect':'Allow','Principal':{'Service':'ec2.amazonaws.com'},'Action':'sts:AssumeRole'}]},'ManagedPolicyArns':[sub('arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'),sub('arn:${AWS::Partition}:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly')]}}
 r['Ec2Profile']={'Type':'AWS::IAM::InstanceProfile','Properties':{'Roles':[ref('Ec2Role')]}}
@@ -95,7 +109,10 @@ r['DbSubnetGroup']={'Type':'AWS::RDS::DBSubnetGroup','Properties':{'DBSubnetGrou
 r['Oracle']={'Type':'AWS::RDS::DBInstance','DeletionPolicy':'Snapshot','UpdateReplacePolicy':'Snapshot','Properties':{'Engine':'oracle-se2','LicenseModel':'license-included','DBInstanceClass':ref('DbInstanceClass'),'AllocatedStorage':'20','MaxAllocatedStorage':100,'StorageType':'gp3','StorageEncrypted':True,'DBName':'P360','MasterUsername':'p360master','ManageMasterUserPassword':True,'DBSubnetGroupName':ref('DbSubnetGroup'),'VPCSecurityGroups':[ref('DatabaseSG')],'PubliclyAccessible':False,'BackupRetentionPeriod':7,'DeletionProtection':True,'CopyTagsToSnapshot':True}}
 r['Alb']={'Type':'AWS::ElasticLoadBalancingV2::LoadBalancer','Properties':{'Scheme':'internal','Type':'application','Subnets':ref('PrivateSubnets'),'SecurityGroups':[ref('AlbSG')]}}
 r['TargetGroup']={'Type':'AWS::ElasticLoadBalancingV2::TargetGroup','Properties':{'VpcId':ref('VpcId'),'Port':8080,'Protocol':'HTTP','TargetType':'instance','HealthCheckPath':'/actuator/health','Targets':[{'Id':ref('Ec2Apps'),'Port':8080}]}}
-r['Listener']={'Type':'AWS::ElasticLoadBalancingV2::Listener','Properties':{'LoadBalancerArn':ref('Alb'),'Port':80,'Protocol':'HTTP','DefaultActions':[{'Type':'forward','TargetGroupArn':ref('TargetGroup')}]}}
+r['WebTargetGroup']={'Type':'AWS::ElasticLoadBalancingV2::TargetGroup','Properties':{'VpcId':ref('VpcId'),'Port':8081,'Protocol':'HTTP','TargetType':'instance','HealthCheckPath':'/','Targets':[{'Id':ref('Ec2Apps'),'Port':8081}]}}
+# El ALB envía /api al BFF y todo lo demás al front (nginx).
+r['Listener']={'Type':'AWS::ElasticLoadBalancingV2::Listener','Properties':{'LoadBalancerArn':ref('Alb'),'Port':80,'Protocol':'HTTP','DefaultActions':[{'Type':'forward','TargetGroupArn':ref('WebTargetGroup')}]}}
+r['ApiListenerRule']={'Type':'AWS::ElasticLoadBalancingV2::ListenerRule','Properties':{'ListenerArn':ref('Listener'),'Priority':10,'Conditions':[{'Field':'path-pattern','PathPatternConfig':{'Values':['/api','/api/*']}}],'Actions':[{'Type':'forward','TargetGroupArn':ref('TargetGroup')}]}}
 r['HttpApi']={'Type':'AWS::ApiGatewayV2::Api','Properties':{'Name':'pedidos360','ProtocolType':'HTTP','CorsConfiguration':{'AllowOrigins':[ref('FrontendOrigin')],'AllowHeaders':['Authorization','Content-Type','X-Correlation-Id'],'AllowMethods':['GET','POST','PUT','DELETE','OPTIONS']}}}
 r['JwtAuthorizer']={'Type':'AWS::ApiGatewayV2::Authorizer','Properties':{'ApiId':ref('HttpApi'),'Name':'entra-jwt','AuthorizerType':'JWT','IdentitySource':['$request.header.Authorization'],'JwtConfiguration':{'Issuer':ref('EntraIssuer'),'Audience':[ref('EntraAudience')]}}}
 r['VpcLink']={'Type':'AWS::ApiGatewayV2::VpcLink','Properties':{'Name':'pedidos360','SubnetIds':ref('PrivateSubnets'),'SecurityGroupIds':[ref('LinkSG')]}}
@@ -104,8 +121,12 @@ for logical,path in [('Root','/api'),('Api','/api/{proxy+}')]:
     for method in ('GET','POST','PUT','DELETE'):
         route_name = 'Route' + logical + method.title()
         r[route_name]={'Type':'AWS::ApiGatewayV2::Route','Properties':{'ApiId':ref('HttpApi'),'RouteKey':method+' '+path,'AuthorizationType':'JWT','AuthorizationScopes':['access_as_user'],'AuthorizerId':ref('JwtAuthorizer'),'Target':sub('integrations/${Integration}')}}
+# Archivos estáticos del front: públicos (la página de login debe cargar sin token). /api/* sigue con JWT.
+for logical,path in [('WebRoot','/'),('WebProxy','/{proxy+}')]:
+    r['Route'+logical]={'Type':'AWS::ApiGatewayV2::Route','Properties':{'ApiId':ref('HttpApi'),'RouteKey':'GET '+path,'AuthorizationType':'NONE','Target':sub('integrations/${Integration}')}}
 r['Stage']={'Type':'AWS::ApiGatewayV2::Stage','Properties':{'ApiId':ref('HttpApi'),'StageName':'$default','AutoDeploy':True,'DefaultRouteSettings':{'ThrottlingBurstLimit':100,'ThrottlingRateLimit':50}}}
 t['Outputs']['ApiUrl']={'Value':att('HttpApi','ApiEndpoint')}
+t['Outputs']['WebUrl']={'Value':{'Fn::Join':['',[att('HttpApi','ApiEndpoint'),'/']]},'Description':'Front React publicado; registrar <WebUrl>redirect.html como redirect URI SPA en Entra'}
 t['Outputs']['OracleEndpoint']={'Value':att('Oracle','Endpoint.Address')}
 t['Outputs']['MasterSecretArn']={'Value':att('Oracle','MasterUserSecret.SecretArn')}
 write('infra/aws/cloudformation.json',t)

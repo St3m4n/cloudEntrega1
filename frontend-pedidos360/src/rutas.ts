@@ -35,6 +35,6 @@ export const SECCIONES: Seccion[] = [
     Pagina: CatalogPage,
   },
   { ruta: '/reports', titulo: 'Reportes', icono: 'reportes', roles: [ROLES.admin], Pagina: ReportsPage },
-  { ruta: '/audit', titulo: 'Auditoría', icono: 'auditoria', roles: [ROLES.admin], Pagina: AuditPage },
+  { ruta: '/audit', titulo: 'Auditoría', icono: 'auditoria', roles: [ROLES.admin, ROLES.auditor], Pagina: AuditPage },
   { ruta: '/kafka', titulo: 'Kafka', icono: 'kafka', roles: [ROLES.admin], Pagina: KafkaPage },
 ];

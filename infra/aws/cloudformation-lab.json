@@ -1,6 +1,6 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "Pedidos360 entrega 2: three EC2 (apps, RabbitMQ, Kafka), existing lab profile, Oracle and JWT API. Billable.",
+  "Description": "Pedidos360: three EC2 (apps + React front, RabbitMQ cluster, Kafka cluster), existing lab profile, Oracle and JWT API. Billable.",
   "Parameters": {
     "VpcId": {
       "Type": "AWS::EC2::VPC::Id"
@@ -126,6 +126,20 @@
         "ToPort": 8080
       }
     },
+    "AlbToWeb": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "AppSG"
+        },
+        "SourceSecurityGroupId": {
+          "Ref": "AlbSG"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 8081,
+        "ToPort": 8081
+      }
+    },
     "LinkToAlb": {
       "Type": "AWS::EC2::SecurityGroupIngress",
       "Properties": {
@@ -165,7 +179,7 @@
         },
         "IpProtocol": "tcp",
         "FromPort": 5672,
-        "ToPort": 5672
+        "ToPort": 5673
       }
     },
     "RabbitManagementFromApps": {
@@ -466,6 +480,26 @@
         ]
       }
     },
+    "WebTargetGroup": {
+      "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "Properties": {
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "Port": 8081,
+        "Protocol": "HTTP",
+        "TargetType": "instance",
+        "HealthCheckPath": "/",
+        "Targets": [
+          {
+            "Id": {
+              "Ref": "Ec2Apps"
+            },
+            "Port": 8081
+          }
+        ]
+      }
+    },
     "Listener": {
       "Type": "AWS::ElasticLoadBalancingV2::Listener",
       "Properties": {
@@ -475,6 +509,34 @@
         "Port": 80,
         "Protocol": "HTTP",
         "DefaultActions": [
+          {
+            "Type": "forward",
+            "TargetGroupArn": {
+              "Ref": "WebTargetGroup"
+            }
+          }
+        ]
+      }
+    },
+    "ApiListenerRule": {
+      "Type": "AWS::ElasticLoadBalancingV2::ListenerRule",
+      "Properties": {
+        "ListenerArn": {
+          "Ref": "Listener"
+        },
+        "Priority": 10,
+        "Conditions": [
+          {
+            "Field": "path-pattern",
+            "PathPatternConfig": {
+              "Values": [
+                "/api",
+                "/api/*"
+              ]
+            }
+          }
+        ],
+        "Actions": [
           {
             "Type": "forward",
             "TargetGroupArn": {
@@ -725,6 +787,32 @@
         }
       }
     },
+    "RouteWebRoot": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "HttpApi"
+        },
+        "RouteKey": "GET /",
+        "AuthorizationType": "NONE",
+        "Target": {
+          "Fn::Sub": "integrations/${Integration}"
+        }
+      }
+    },
+    "RouteWebProxy": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "HttpApi"
+        },
+        "RouteKey": "GET /{proxy+}",
+        "AuthorizationType": "NONE",
+        "Target": {
+          "Fn::Sub": "integrations/${Integration}"
+        }
+      }
+    },
     "Stage": {
       "Type": "AWS::ApiGatewayV2::Stage",
       "Properties": {
@@ -882,6 +970,23 @@
           "ApiEndpoint"
         ]
       }
+    },
+    "WebUrl": {
+      "Value": {
+        "Fn::Join": [
+          "",
+          [
+            {
+              "Fn::GetAtt": [
+                "HttpApi",
+                "ApiEndpoint"
+              ]
+            },
+            "/"
+          ]
+        ]
+      },
+      "Description": "Front React publicado; registrar <WebUrl>redirect.html como redirect URI SPA en Entra"
     },
     "OracleEndpoint": {
       "Value": {

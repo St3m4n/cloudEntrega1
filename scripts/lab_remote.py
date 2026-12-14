@@ -59,7 +59,9 @@ else:
         'IMAGE_REPOSITORY': registry + '/pedidos360', 'IMAGE_TAG': state['imageTag'],
         'SPRING_PROFILES_ACTIVE': 'aws', 'ENTRA_ISSUER_URI': 'https://login.microsoftonline.com/' + state['tenantId'] + '/v2.0',
         'ENTRA_AUDIENCE': state['apiClientId'], 'CORS_ORIGINS': 'http://localhost:5173',
-        'RABBIT_ADDRESSES': outputs['Ec2MqPrivateIp'] + ':5672',
+        # Clúster de dos nodos en ec2-mq (5672 y 5673); colas quorum replicadas en ambos.
+        'RABBIT_ADDRESSES': ','.join(outputs['Ec2MqPrivateIp'] + ':' + str(port) for port in (5672, 5673)),
+        'RABBIT_QUORUM_SIZE': 2, 'APP_RABBIT_QUORUM_SIZE': 2,
         'RABBIT_USER': 'pedidos360', 'RABBIT_PASSWORD': state['rabbitPassword'],
         'RABBIT_MANAGEMENT_URL': 'http://' + outputs['Ec2MqPrivateIp'] + ':15672',
         'KAFKA_BOOTSTRAP_SERVERS': ','.join(outputs['Ec2KafkaPrivateIp'] + ':' + str(port) for port in (9092, 9093, 9094)),

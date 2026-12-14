@@ -13,7 +13,7 @@
       "environment": {
         "ENTRA_ISSUER_URI": "${ENTRA_ISSUER_URI:?set issuer}",
         "ENTRA_AUDIENCE": "${ENTRA_AUDIENCE:?set audience}",
-        "RABBIT_ADDRESSES": "rabbit1:5672",
+        "RABBIT_ADDRESSES": "rabbit1:5672,rabbit2:5672",
         "RABBIT_USER": "${RABBIT_USER:-pedidos360}",
         "RABBIT_PASSWORD": "${RABBIT_PASSWORD:?set password}",
         "KAFKA_BOOTSTRAP_SERVERS": "kafka1:29092,kafka2:29092,kafka3:29092",
@@ -25,7 +25,9 @@
         "KAFKA_ADMIN_URL": "http://kafka-admin:8088",
         "RABBIT_MANAGEMENT_URL": "http://rabbit1:15672",
         "SMTP_HOST": "mailpit",
-        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}"
+        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}",
+        "RABBIT_QUORUM_SIZE": "2",
+        "APP_RABBIT_QUORUM_SIZE": "2"
       },
       "ports": [
         "127.0.0.1:${BFF_HOST_PORT:-8080}:8080"
@@ -38,6 +40,9 @@
       ],
       "depends_on": {
         "rabbit1": {
+          "condition": "service_healthy"
+        },
+        "rabbit2": {
           "condition": "service_healthy"
         },
         "init-topics": {
@@ -58,7 +63,7 @@
       "environment": {
         "ENTRA_ISSUER_URI": "${ENTRA_ISSUER_URI:?set issuer}",
         "ENTRA_AUDIENCE": "${ENTRA_AUDIENCE:?set audience}",
-        "RABBIT_ADDRESSES": "rabbit1:5672",
+        "RABBIT_ADDRESSES": "rabbit1:5672,rabbit2:5672",
         "RABBIT_USER": "${RABBIT_USER:-pedidos360}",
         "RABBIT_PASSWORD": "${RABBIT_PASSWORD:?set password}",
         "KAFKA_BOOTSTRAP_SERVERS": "kafka1:29092,kafka2:29092,kafka3:29092",
@@ -70,7 +75,9 @@
         "KAFKA_ADMIN_URL": "http://kafka-admin:8088",
         "RABBIT_MANAGEMENT_URL": "http://rabbit1:15672",
         "SMTP_HOST": "mailpit",
-        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}"
+        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}",
+        "RABBIT_QUORUM_SIZE": "2",
+        "APP_RABBIT_QUORUM_SIZE": "2"
       },
       "ports": [
         "127.0.0.1:8082:8082"
@@ -83,6 +90,9 @@
       ],
       "depends_on": {
         "rabbit1": {
+          "condition": "service_healthy"
+        },
+        "rabbit2": {
           "condition": "service_healthy"
         },
         "init-topics": {
@@ -103,7 +113,7 @@
       "environment": {
         "ENTRA_ISSUER_URI": "${ENTRA_ISSUER_URI:?set issuer}",
         "ENTRA_AUDIENCE": "${ENTRA_AUDIENCE:?set audience}",
-        "RABBIT_ADDRESSES": "rabbit1:5672",
+        "RABBIT_ADDRESSES": "rabbit1:5672,rabbit2:5672",
         "RABBIT_USER": "${RABBIT_USER:-pedidos360}",
         "RABBIT_PASSWORD": "${RABBIT_PASSWORD:?set password}",
         "KAFKA_BOOTSTRAP_SERVERS": "kafka1:29092,kafka2:29092,kafka3:29092",
@@ -115,7 +125,9 @@
         "KAFKA_ADMIN_URL": "http://kafka-admin:8088",
         "RABBIT_MANAGEMENT_URL": "http://rabbit1:15672",
         "SMTP_HOST": "mailpit",
-        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}"
+        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}",
+        "RABBIT_QUORUM_SIZE": "2",
+        "APP_RABBIT_QUORUM_SIZE": "2"
       },
       "ports": [
         "127.0.0.1:8083:8083"
@@ -128,6 +140,9 @@
       ],
       "depends_on": {
         "rabbit1": {
+          "condition": "service_healthy"
+        },
+        "rabbit2": {
           "condition": "service_healthy"
         },
         "init-topics": {
@@ -148,7 +163,7 @@
       "environment": {
         "ENTRA_ISSUER_URI": "${ENTRA_ISSUER_URI:?set issuer}",
         "ENTRA_AUDIENCE": "${ENTRA_AUDIENCE:?set audience}",
-        "RABBIT_ADDRESSES": "rabbit1:5672",
+        "RABBIT_ADDRESSES": "rabbit1:5672,rabbit2:5672",
         "RABBIT_USER": "${RABBIT_USER:-pedidos360}",
         "RABBIT_PASSWORD": "${RABBIT_PASSWORD:?set password}",
         "KAFKA_BOOTSTRAP_SERVERS": "kafka1:29092,kafka2:29092,kafka3:29092",
@@ -160,7 +175,9 @@
         "KAFKA_ADMIN_URL": "http://kafka-admin:8088",
         "RABBIT_MANAGEMENT_URL": "http://rabbit1:15672",
         "SMTP_HOST": "mailpit",
-        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}"
+        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}",
+        "RABBIT_QUORUM_SIZE": "2",
+        "APP_RABBIT_QUORUM_SIZE": "2"
       },
       "ports": [
         "127.0.0.1:8084:8084"
@@ -173,6 +190,9 @@
       ],
       "depends_on": {
         "rabbit1": {
+          "condition": "service_healthy"
+        },
+        "rabbit2": {
           "condition": "service_healthy"
         },
         "init-topics": {
@@ -193,7 +213,7 @@
       "environment": {
         "ENTRA_ISSUER_URI": "${ENTRA_ISSUER_URI:?set issuer}",
         "ENTRA_AUDIENCE": "${ENTRA_AUDIENCE:?set audience}",
-        "RABBIT_ADDRESSES": "rabbit1:5672",
+        "RABBIT_ADDRESSES": "rabbit1:5672,rabbit2:5672",
         "RABBIT_USER": "${RABBIT_USER:-pedidos360}",
         "RABBIT_PASSWORD": "${RABBIT_PASSWORD:?set password}",
         "KAFKA_BOOTSTRAP_SERVERS": "kafka1:29092,kafka2:29092,kafka3:29092",
@@ -205,7 +225,9 @@
         "KAFKA_ADMIN_URL": "http://kafka-admin:8088",
         "RABBIT_MANAGEMENT_URL": "http://rabbit1:15672",
         "SMTP_HOST": "mailpit",
-        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}"
+        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}",
+        "RABBIT_QUORUM_SIZE": "2",
+        "APP_RABBIT_QUORUM_SIZE": "2"
       },
       "ports": [
         "127.0.0.1:8085:8085"
@@ -218,6 +240,9 @@
       ],
       "depends_on": {
         "rabbit1": {
+          "condition": "service_healthy"
+        },
+        "rabbit2": {
           "condition": "service_healthy"
         },
         "init-topics": {
@@ -238,7 +263,7 @@
       "environment": {
         "ENTRA_ISSUER_URI": "${ENTRA_ISSUER_URI:?set issuer}",
         "ENTRA_AUDIENCE": "${ENTRA_AUDIENCE:?set audience}",
-        "RABBIT_ADDRESSES": "rabbit1:5672",
+        "RABBIT_ADDRESSES": "rabbit1:5672,rabbit2:5672",
         "RABBIT_USER": "${RABBIT_USER:-pedidos360}",
         "RABBIT_PASSWORD": "${RABBIT_PASSWORD:?set password}",
         "KAFKA_BOOTSTRAP_SERVERS": "kafka1:29092,kafka2:29092,kafka3:29092",
@@ -250,7 +275,9 @@
         "KAFKA_ADMIN_URL": "http://kafka-admin:8088",
         "RABBIT_MANAGEMENT_URL": "http://rabbit1:15672",
         "SMTP_HOST": "mailpit",
-        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}"
+        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}",
+        "RABBIT_QUORUM_SIZE": "2",
+        "APP_RABBIT_QUORUM_SIZE": "2"
       },
       "ports": [
         "127.0.0.1:8086:8086"
@@ -263,6 +290,9 @@
       ],
       "depends_on": {
         "rabbit1": {
+          "condition": "service_healthy"
+        },
+        "rabbit2": {
           "condition": "service_healthy"
         },
         "init-topics": {
@@ -283,7 +313,7 @@
       "environment": {
         "ENTRA_ISSUER_URI": "${ENTRA_ISSUER_URI:?set issuer}",
         "ENTRA_AUDIENCE": "${ENTRA_AUDIENCE:?set audience}",
-        "RABBIT_ADDRESSES": "rabbit1:5672",
+        "RABBIT_ADDRESSES": "rabbit1:5672,rabbit2:5672",
         "RABBIT_USER": "${RABBIT_USER:-pedidos360}",
         "RABBIT_PASSWORD": "${RABBIT_PASSWORD:?set password}",
         "KAFKA_BOOTSTRAP_SERVERS": "kafka1:29092,kafka2:29092,kafka3:29092",
@@ -295,7 +325,9 @@
         "KAFKA_ADMIN_URL": "http://kafka-admin:8088",
         "RABBIT_MANAGEMENT_URL": "http://rabbit1:15672",
         "SMTP_HOST": "mailpit",
-        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}"
+        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}",
+        "RABBIT_QUORUM_SIZE": "2",
+        "APP_RABBIT_QUORUM_SIZE": "2"
       },
       "ports": [
         "127.0.0.1:8087:8087"
@@ -308,6 +340,9 @@
       ],
       "depends_on": {
         "rabbit1": {
+          "condition": "service_healthy"
+        },
+        "rabbit2": {
           "condition": "service_healthy"
         },
         "init-topics": {
@@ -328,7 +363,7 @@
       "environment": {
         "ENTRA_ISSUER_URI": "${ENTRA_ISSUER_URI:?set issuer}",
         "ENTRA_AUDIENCE": "${ENTRA_AUDIENCE:?set audience}",
-        "RABBIT_ADDRESSES": "rabbit1:5672",
+        "RABBIT_ADDRESSES": "rabbit1:5672,rabbit2:5672",
         "RABBIT_USER": "${RABBIT_USER:-pedidos360}",
         "RABBIT_PASSWORD": "${RABBIT_PASSWORD:?set password}",
         "KAFKA_BOOTSTRAP_SERVERS": "kafka1:29092,kafka2:29092,kafka3:29092",
@@ -340,7 +375,9 @@
         "KAFKA_ADMIN_URL": "http://kafka-admin:8088",
         "RABBIT_MANAGEMENT_URL": "http://rabbit1:15672",
         "SMTP_HOST": "mailpit",
-        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}"
+        "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}",
+        "RABBIT_QUORUM_SIZE": "2",
+        "APP_RABBIT_QUORUM_SIZE": "2"
       },
       "ports": [
         "127.0.0.1:8088:8088"
@@ -353,6 +390,9 @@
       ],
       "depends_on": {
         "rabbit1": {
+          "condition": "service_healthy"
+        },
+        "rabbit2": {
           "condition": "service_healthy"
         },
         "init-topics": {
@@ -377,7 +417,8 @@
         "RABBITMQ_DEFAULT_PASS": "${RABBIT_PASSWORD:?set RABBIT_PASSWORD}"
       },
       "volumes": [
-        "rabbit1:/var/lib/rabbitmq"
+        "rabbit1:/var/lib/rabbitmq",
+        "../mq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-cluster.conf:ro"
       ],
       "healthcheck": {
         "test": [
@@ -394,6 +435,41 @@
         "5672:5672",
         "${MANAGEMENT_BIND:-127.0.0.1}:15672:15672"
       ]
+    },
+    "rabbit2": {
+      "image": "rabbitmq:4.1-management",
+      "hostname": "rabbit2",
+      "restart": "unless-stopped",
+      "environment": {
+        "RABBITMQ_NODENAME": "rabbit@rabbit2",
+        "RABBITMQ_ERLANG_COOKIE": "${RABBIT_COOKIE:?set RABBIT_COOKIE}",
+        "RABBITMQ_DEFAULT_USER": "${RABBIT_USER:-pedidos360}",
+        "RABBITMQ_DEFAULT_PASS": "${RABBIT_PASSWORD:?set RABBIT_PASSWORD}"
+      },
+      "volumes": [
+        "rabbit2:/var/lib/rabbitmq",
+        "../mq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-cluster.conf:ro"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "rabbitmq-diagnostics",
+          "-q",
+          "ping"
+        ],
+        "interval": "10s",
+        "timeout": "10s",
+        "retries": 12
+      },
+      "ports": [
+        "5673:5672",
+        "${MANAGEMENT_BIND:-127.0.0.1}:15673:15672"
+      ],
+      "depends_on": {
+        "rabbit1": {
+          "condition": "service_healthy"
+        }
+      }
     },
     "zk1": {
       "image": "confluentinc/cp-zookeeper:7.7.1",
@@ -628,6 +704,7 @@
     "rabbit-admin-data": {},
     "kafka-admin-data": {},
     "rabbit1": {},
+    "rabbit2": {},
     "zk1-data": {},
     "zk1-log": {},
     "zk2-data": {},
