@@ -1,86 +1,294 @@
 # Pedidos360
 
-Versión final (entrega transversal) desplegada en tres EC2: aplicaciones más el front, un clúster RabbitMQ de dos nodos y un clúster Kafka de tres brokers con tres ZooKeeper. Usa RDS Oracle, API Gateway HTTP API y JWT de Microsoft Entra ID. El frontend se mantiene en React por decisión del usuario y se publica en AWS detrás del mismo API Gateway.
+Plataforma cloud-native para la gestión de pedidos y despacho de una red de PyMEs (panaderías y cafés). Permite tomar pedidos web, administrar stock, coordinar despachos, notificar a clientes y cocina, generar reportes de ventas en tiempo real y auditar eventos de negocio.
 
-La implementación activa está en `backend/` y el frontend React en `frontend-pedidos360/`. Los servicios reemplazados y la pantalla de laboratorio del prototipo se eliminaron; su versión anterior permanece en el historial Git. No hay migración automática de la base H2 anterior.
+- Login corporativo con **Microsoft Entra ID** (OAuth 2.0 / OpenID Connect) y autorización por rol: Admin, Operator, Customer y Auditor.
+- Microservicios **Spring Boot** detrás de **AWS API Gateway** protegido con el JWT emitido por Entra ID.
+- Despliegue en **AWS EC2 con Docker Compose**, base de datos **Oracle en RDS**.
+- Mensajería asíncrona con **RabbitMQ** (comandos) y streaming con **Kafka + ZooKeeper** (eventos para analítica y auditoría).
 
-| Servicio | Puerto | Responsabilidad |
-|---|---:|---|
-| ms-pedidos360-bff | 8080 | Perfil y proxy con JWT hacia los servicios; entrada del Gateway |
-| ms-pedidos360-catalog | 8082 | CRUD de productos, reservas de stock y compensación |
-| ms-pedidos360-orders | 8083 | Pedidos, estados, coordinación de stock y outbox persistente |
-| ms-pedidos360-audit | 8084 | Consumer Kafka, timeline persistente y consultas de solo lectura |
-| ms-pedidos360-report | 8085 | Consumer Kafka, proyecciones, KPIs y productos más vendidos |
-| ms-pedidos360-notify | 8086 | Consumer RabbitMQ: email SMTP, tickets JSON y comprobantes PDF |
-| ms-pedidos360-rabbit-admin | 8087 | Administración de colas, exchanges y bindings, solo Admin |
-| ms-pedidos360-kafka-admin | 8088 | Administración de tópicos, particiones y configuración, solo Admin |
+## Arquitectura
 
-Java 21, Spring Boot 3.5.16, Spring Security, JPA y OpenAPI por servicio. `common` es una biblioteca, no un servicio adicional. Cada aplicación se empaqueta como un JAR independiente.
+```mermaid
+flowchart LR
+    U([Usuario]) -->|HTTPS| GW
+    U -. login MSAL .-> ENTRA[Microsoft Entra ID<br/>tenant + app roles]
 
-## Compilar y probar
+    subgraph AWS["AWS · us-east-1"]
+        GW["API Gateway HTTP API<br/>JWT Authorizer en /api/*"] --> LINK[VPC Link] --> ALB[ALB interno]
 
-En PowerShell, desde `backend`:
+        subgraph APPS["ec2-apps · Docker Compose"]
+            WEB["web<br/>React + nginx"]
+            BFF[ms-pedidos360-bff]
+            ORD[orders]
+            CAT[catalog]
+            AUD[audit]
+            REP[report]
+            NOT[notify]
+            RADM[rabbit-admin]
+            KADM[kafka-admin]
+            MAIL[Mailpit]
+        end
 
-```powershell
-$env:JAVA_HOME='C:\Program Files\Java\jdk-21'
-.\mvnw.cmd -B -ntp verify
+        subgraph MQ["ec2-mq · clúster RabbitMQ"]
+            R1[(rabbit1)] --- R2[(rabbit2)]
+        end
+
+        subgraph KAFKA["ec2-kafka · clúster Kafka"]
+            ZK[ZooKeeper x3] --- KB[(Broker x3)]
+            KUI[Kafka UI]
+        end
+
+        RDS[(RDS Oracle<br/>4 esquemas)]
+    end
+
+    ALB -->|/*| WEB
+    ALB -->|/api/*| BFF
+    BFF --> ORD & CAT & AUD & REP & RADM & KADM
+    ORD -->|reserva stock| CAT
+    ORD -->|comandos| MQ
+    MQ -->|email · kitchen · invoice| NOT
+    NOT --> MAIL
+    ORD -->|orders.events · audit.timeline| KAFKA
+    KAFKA --> AUD & REP
+    ORD & CAT & AUD & REP --> RDS
+    GW -. valida JWT .-> ENTRA
 ```
 
-En Linux: `cd backend && ./mvnw -B -ntp verify` (si el archivo no tiene permiso ejecutable, `chmod +x mvnw`). Los JAR quedan en `backend/ms-pedidos360-*/target/`. Las pruebas usan H2 en modo Oracle, un servidor HTTP de prueba para catálogo/JWKS y mocks para SMTP/ACK. No sustituyen una prueba con RDS ni con los brokers reales.
+**Flujo de una petición:** el front obtiene un access token de Entra (MSAL) y llama a `/api/*` con `Authorization: Bearer`. API Gateway valida el JWT (issuer, audiencia y scope) y lo envía por VPC Link al ALB interno, que lo enruta al BFF. El BFF reenvía el token a cada microservicio, que vuelve a validarlo y controla el rol por endpoint. El front se sirve desde el mismo Gateway (`/`), así que front y API comparten dominio HTTPS.
 
-Frontend: `cd frontend-pedidos360`, `npm ci`, `npm run build`. Copiar `.env.example` a `.env.local` y completar los IDs del tenant existente. Se mantiene el callback `/redirect.html`; no se cambió el registro de aplicaciones de Entra.
+| Instancia | Componentes | Puertos (red privada) |
+|---|---|---|
+| `ec2-apps` (t3.large) | 8 microservicios, front (nginx) y Mailpit | 8080 BFF, 8081 web |
+| `ec2-mq` (t3.small) | Clúster RabbitMQ de 2 nodos con Management UI | 5672-5673 AMQP, 15672 management |
+| `ec2-kafka` (t3.medium) | 3 ZooKeeper, 3 brokers Kafka y Kafka UI | 9092-9094 Kafka, 8090 UI |
+| RDS (db.t3.medium) | Oracle SE2, un esquema por servicio | 1521 |
 
-## Ejecutar localmente
+Las EC2 están en subredes privadas sin IP pública ni SSH; se administran con AWS Systems Manager (SSM). Los Security Groups solo abren los puertos indicados entre componentes. La única entrada pública es API Gateway.
 
-Requiere Docker con el motor Linux activo y suficiente memoria (aproximadamente 10-12 GB libres para todos los componentes).
+## Stack tecnológico
+
+| Capa | Tecnologías |
+|---|---|
+| Frontend | React 19, TypeScript, Vite, React Router, MSAL Browser/React, nginx |
+| Backend | Java 21, Spring Boot 3.5, Spring Security (OAuth2 Resource Server), Spring Data JPA, Spring AMQP, Spring for Apache Kafka, springdoc OpenAPI (Swagger) |
+| Identidad | Microsoft Entra ID: App Registrations (SPA y API), App roles, scope `access_as_user` |
+| Mensajería | RabbitMQ 4.1 (colas quorum), Apache Kafka 7.7 (Confluent) con ZooKeeper, Kafka UI |
+| Base de datos | Oracle en Amazon RDS |
+| Infraestructura AWS | CloudFormation, EC2, VPC (subredes privadas + NAT), ALB, API Gateway HTTP API, VPC Link, ECR, SSM Parameter Store / Run Command |
+| Contenedores | Docker, Docker Compose (un compose por VM) |
+| Correo de prueba | Mailpit (SMTP interno) |
+
+## Microservicios
+
+| Servicio | Puerto | Responsabilidad | Ruta |
+|---|---:|---|---|
+| ms-pedidos360-bff | 8080 | Entrada del Gateway, perfil del usuario y proxy con JWT | `/api/*` |
+| ms-pedidos360-catalog | 8082 | CRUD de productos, precios y stock; reservas idempotentes | `/api/catalog/*` |
+| ms-pedidos360-orders | 8083 | Pedidos y estados, coordinación de stock, outbox hacia Kafka y RabbitMQ | `/api/orders/*` |
+| ms-pedidos360-audit | 8084 | Consume `audit.timeline` y expone el timeline (solo lectura) | `/api/audit/*` |
+| ms-pedidos360-report | 8085 | Consume `orders.events`; KPIs, ventas por hora, lead time, top productos | `/api/report/*` |
+| ms-pedidos360-notify | 8086 | Consume RabbitMQ: email, tickets de cocina (JSON) y comprobantes PDF | no público |
+| ms-pedidos360-rabbit-admin | 8087 | Administra colas, exchanges y bindings (Admin) | `/api/admin/rabbit/*` |
+| ms-pedidos360-kafka-admin | 8088 | Administra tópicos, particiones, configuración y consumer groups (Admin) | `/api/admin/kafka/*` |
+
+Cada servicio publica su OpenAPI en `/v3/api-docs` y Swagger UI en `/swagger-ui/index.html` (requieren token Admin). Los contratos HTTP y de eventos están en [infra/docs/CONTRATOS.md](infra/docs/CONTRATOS.md).
+
+**Estados del pedido:** `CREADO → ACEPTADO → EN_PREPARACION → DESPACHADO → ENTREGADO`, o `CANCELADO` hasta la preparación. El stock se descuenta al aceptar y se devuelve al cancelar. No se puede despachar sin aceptar.
+
+**Roles:**
+
+| Rol | Permisos |
+|---|---|
+| Admin | Todo: catálogo, pedidos, reportes, auditoría y administración de RabbitMQ y Kafka |
+| Operator | Crear pedidos, cambiar estados, ver catálogo |
+| Customer | Crear y ver sus propios pedidos |
+| Auditor | Auditoría (solo lectura) |
+
+## Mensajería
+
+### RabbitMQ: comandos
+
+Clúster de dos nodos (`rabbit1`, `rabbit2`) formado con `classic_config` ([infra/mq/rabbitmq.conf](infra/mq/rabbitmq.conf)). Las colas son quorum, replicadas en ambos nodos. ACK/NACK manual, envelope común (`type`, `eventId`, `timestamp`, `traceId`, `correlationId`) e idempotencia por mensaje.
+
+| Cola | Propósito | DLQ |
+|---|---|---|
+| `q.cmd.email` | Correo al cliente con el estado del pedido | `q.cmd.email.dlq` |
+| `q.cmd.kitchen` | Ticket para cocina | `q.cmd.kitchen.dlq` |
+| `q.cmd.invoice` | Comprobante PDF | `q.cmd.invoice.dlq` |
+
+| Exchange | Tipo | Bindings |
+|---|---|---|
+| `cmd.direct` | direct | `email.send`, `kitchen.ticket`, `invoice.gen` |
+| `cmd.topic` | topic | `email.#`, `kitchen.#`, `invoice.#` |
+| `cmd.dead.dlx` | direct | DLQ de cada cola |
+
+### Kafka: eventos
+
+Tres brokers con un ensemble de tres ZooKeeper. Productor con `acks=all` e idempotencia; consumidores `@KafkaListener` con un grupo por servicio, concurrencia 3 y Dead Letter Topic por consumidor.
+
+| Tópico | Particiones / réplicas | Política | Retención | Productor → consumidor |
+|---|---|---|---|---|
+| `orders.events` | 3 / 3 | delete | 7 días | orders → report |
+| `audit.timeline` | 3 / 3 | compact,delete | 30 días | orders → audit |
+| `orders.events.ms-pedidos360-report.DLT` | 3 / 3 | delete | 14 días | report (errores) |
+| `audit.timeline.ms-pedidos360-audit.DLT` | 3 / 3 | delete | 14 días | audit (errores) |
+
+`min.insync.replicas=2`: el clúster sigue aceptando escrituras con un broker caído.
+
+## Estructura del repositorio
+
+```text
+backend/                     Microservicios Spring Boot (Maven multi-módulo) y biblioteca common
+frontend-pedidos360/         Front React + MSAL; Dockerfile y nginx.conf para la imagen web
+infra/
+  apps/compose.yml           ec2-apps: microservicios, web y Mailpit
+  mq/compose.yml             ec2-mq: clúster RabbitMQ (rabbitmq.conf)
+  kafka/compose.yml          ec2-kafka: ZooKeeper, brokers, creación de tópicos y Kafka UI
+  local/compose.yml          Todo en un equipo, para desarrollo
+  aws/cloudformation*.json   Infraestructura AWS (estándar y variante Learner Lab)
+  db/                        Esquema Oracle
+  docs/CONTRATOS.md          Contratos HTTP y de eventos
+scripts/                     Generación de infraestructura, publicación de imágenes y despliegue por SSM
+```
+
+Los archivos de `infra/` se generan con `scripts/create_infra.py` y `scripts/create_lab_template.py`; para cambiarlos, editar los scripts y volver a ejecutarlos.
+
+## Despliegue en AWS
+
+Se despliega con CloudFormation y SSM, sin SSH. Los secretos se generan en `tmp/lab/` (ignorado por Git) y se entregan a las EC2 mediante un SecureString de Parameter Store.
+
+### Requisitos
+
+- AWS CLI v2 y [Session Manager Plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
+- Docker Desktop con contenedores Linux.
+- Python 3 con boto3: `python -m pip install --target tmp/awsdeps boto3`.
+- Node 22 y Java 21 solo para desarrollo local.
+- En Entra ID: una App Registration SPA y una de API con el scope `access_as_user` y los App roles `Admin`, `Operator`, `Customer` y `Auditor` asignados a los usuarios.
+
+### 1. Credenciales y parámetros
+
+Configurar el perfil `pedidos360` con las credenciales de la cuenta (en Learner Lab: AWS Details; incluyen session token):
 
 ```powershell
-Copy-Item infra/local/.env.example infra/local/.env
-# Completar issuer, audience y credenciales locales en infra/local/.env.
+aws configure --profile pedidos360
+aws configure set aws_session_token '<SESSION_TOKEN>' --profile pedidos360
+aws sts get-caller-identity --profile pedidos360 --region us-east-1
+```
+
+Copiar la ficha de entrada y completar VPC, subred pública (con ruta al Internet Gateway), dos CIDR privados libres, los IDs de Entra y el tag de imágenes:
+
+```powershell
+New-Item -ItemType Directory -Force tmp/lab | Out-Null
+Copy-Item infra/aws/deployment-inputs.example.json tmp/lab/inputs.json
+notepad tmp/lab/inputs.json
+python scripts/prepare_lab_parameters.py --inputs tmp/lab/inputs.json
+```
+
+`prepare_lab_parameters.py` genera las contraseñas (`tmp/lab/runtime.json`) y los parámetros de CloudFormation (`tmp/lab/parameters.json`). No subir ni compartir esos archivos.
+
+### 2. Imágenes en ECR
+
+Construye los ocho servicios y la imagen `web` del front, y los publica en ECR (crea los repositorios si no existen). El tag debe coincidir con `lab.imageTag` de `inputs.json`.
+
+```powershell
+$accountId = aws sts get-caller-identity --profile pedidos360 --query Account --output text
+$env:AWS_PROFILE = 'pedidos360'
+.\scripts\publish-images.ps1 -AccountId $accountId -Region us-east-1 -Tag <TAG>
+```
+
+### 3. Infraestructura
+
+```powershell
+aws cloudformation create-stack --stack-name pedidos360-lab --template-body file://infra/aws/cloudformation-lab.json --parameters file://tmp/lab/parameters.json --profile pedidos360 --region us-east-1
+aws cloudformation wait stack-create-complete --stack-name pedidos360-lab --profile pedidos360 --region us-east-1
+```
+
+Crea subredes privadas y NAT, tres EC2, RDS Oracle, ALB interno, VPC Link y API Gateway con el JWT Authorizer. RDS tarda entre 20 y 40 minutos. Fuera de Learner Lab usar `cloudformation.json`, que recibe subredes privadas existentes y crea su propio rol de EC2.
+
+### 4. Servicios
+
+```powershell
+python scripts/deploy_lab.py prepare
+python scripts/deploy_lab.py deploy --service mq
+python scripts/deploy_lab.py deploy --service kafka
+python scripts/deploy_lab.py deploy --service init-db
+python scripts/deploy_lab.py deploy --service apps
+```
+
+Cada `deploy` devuelve un `commandId`; revisar que termine en `Success` antes del siguiente:
+
+```powershell
+python scripts/deploy_lab.py result --service <mq|kafka|init-db|apps> --command-id <ID>
+```
+
+`prepare` guarda los outputs del stack y el estado en Parameter Store. `init-db` crea los cuatro esquemas Oracle. Con `prepare --brokers-only` se pueden desplegar mq y kafka mientras RDS sigue creándose.
+
+### 5. Front y Entra ID
+
+El front queda publicado en el output `WebUrl` (la URL de API Gateway). Registrar `<WebUrl>redirect.html` como redirect URI de tipo **Single-page application** en la App Registration del front. La URL cambia si se vuelve a crear el stack.
+
+```powershell
+aws cloudformation describe-stacks --stack-name pedidos360-lab --profile pedidos360 --region us-east-1 --query "Stacks[0].Outputs[?OutputKey=='WebUrl'].OutputValue" --output text
+```
+
+### 6. Verificación
+
+```powershell
+python scripts/deploy_lab.py command --service apps --command "cd /opt/pedidos360/apps; docker compose --env-file .env ps; curl -fsS http://localhost:8080/actuator/health"
+python scripts/deploy_lab.py command --service mq --command "cd /opt/pedidos360/mq; docker compose --env-file .env exec -T rabbit1 rabbitmqctl cluster_status"
+python scripts/deploy_lab.py command --service kafka --command "cd /opt/pedidos360/kafka; docker compose ps -a"
+```
+
+Una llamada a `<WebUrl>api/orders` sin token debe responder 401. Con tokens reales de los tres roles en `P360_ADMIN_TOKEN`, `P360_OPERATOR_TOKEN` y `P360_CUSTOMER_TOKEN` se puede ejecutar la prueba de humo:
+
+```powershell
+.\scripts\smoke.ps1 -BaseUrl <ApiUrl> -ExpectedKafkaBrokers 3
+```
+
+### Paneles privados (túneles SSM)
+
+Kafka UI, RabbitMQ Management, Mailpit y Oracle no son públicos. Se accede con port forwarding de SSM; los IDs de instancia y las IPs están en `tmp/lab/runtime.json`.
+
+```powershell
+# Kafka UI -> http://localhost:8090
+aws ssm start-session --target <ID_EC2_KAFKA> --document-name AWS-StartPortForwardingSession --parameters '{"portNumber":["8090"],"localPortNumber":["8090"]}' --profile pedidos360 --region us-east-1
+# RabbitMQ Management -> http://localhost:15672 (usuario pedidos360, clave rabbitPassword)
+aws ssm start-session --target <ID_EC2_MQ> --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters '{"host":["<IP_PRIVADA_MQ>"],"portNumber":["15672"],"localPortNumber":["15672"]}' --profile pedidos360 --region us-east-1
+# Mailpit -> http://localhost:8025
+aws ssm start-session --target <ID_EC2_APPS> --document-name AWS-StartPortForwardingSession --parameters '{"portNumber":["8025"],"localPortNumber":["8025"]}' --profile pedidos360 --region us-east-1
+# Oracle -> localhost:15210, service P360, usuarios P360_<ESQUEMA>
+aws ssm start-session --target <ID_EC2_APPS> --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters '{"host":["<ORACLE_ENDPOINT>"],"portNumber":["1521"],"localPortNumber":["15210"]}' --profile pedidos360 --region us-east-1
+```
+
+### Eliminar el entorno
+
+EC2, RDS, NAT y ALB generan costo mientras existan, incluso con el laboratorio cerrado. Para eliminarlos:
+
+```powershell
+aws cloudformation delete-stack --stack-name pedidos360-lab --profile pedidos360 --region us-east-1
+aws cloudformation wait stack-delete-complete --stack-name pedidos360-lab --profile pedidos360 --region us-east-1
+aws ssm delete-parameter --name /pedidos360/lab/runtime --profile pedidos360 --region us-east-1
+```
+
+Los repositorios de ECR se conservan para volver a levantar el entorno sin reconstruir las imágenes.
+
+## Desarrollo local
+
+Requiere Docker con unos 10-12 GB de memoria libre.
+
+```powershell
+Copy-Item infra/local/.env.example infra/local/.env   # completar issuer, audiencia y credenciales locales
 docker compose --env-file infra/local/.env -f infra/local/compose.yml up -d --build
 ```
 
-Este Compose reúne los ocho servicios, un RabbitMQ, tres ZooKeeper, tres brokers Kafka, Kafka UI y Mailpit. Kafka tiene tres particiones por tópico, factor de replicación 3 y `min.insync.replicas=2`. Las bases locales usan archivos H2 en volúmenes independientes. El frontend corre con `npm run dev`; `VITE_BFF_BASE_URL=http://localhost:8080`. No se cargan pedidos ni productos de ejemplo automáticamente.
+Levanta los ocho servicios, el clúster RabbitMQ, ZooKeeper, los brokers Kafka, Kafka UI y Mailpit. Para el front:
 
-- RabbitMQ management: `http://localhost:15672` (usuario/clave de `.env`).
-- Kafka UI: `http://localhost:8090`.
-- Correos locales (Mailpit): `http://localhost:8025`.
-- Salud: `http://localhost:8080/actuator/health`.
+```powershell
+cd frontend-pedidos360
+Copy-Item .env.example .env.local   # IDs de Entra y VITE_BFF_BASE_URL=http://localhost:8080
+npm ci
+npm run dev
+```
 
-Los endpoints OpenAPI `/v3/api-docs` y Swagger `/swagger-ui/index.html` requieren JWT Admin y se consultan directamente por red privada o local. El BFF no publica Swagger ajeno. Para recuperar el esquema con `curl`, enviar `Authorization: Bearer <token-admin>`; se puede importar ese JSON en Postman. En AWS la entrada pública es API Gateway y las EC2 no tienen IP pública.
-
-## Reglas implementadas
-
-- `CREADO -> ACEPTADO -> EN_PREPARACION -> DESPACHADO -> ENTREGADO`. Cancelación permitida hasta preparación; un pedido entregado o despachado no puede cancelarse. `EN_PREPARACIÓN` se acepta como alias de entrada.
-- El servidor calcula precios y total desde catálogo. Stock se descuenta únicamente al aceptar y se devuelve al cancelar antes de despacho.
-- Reserva y liberación son idempotentes por pedido. Bloqueos de filas y transacciones impiden stock negativo y descuentos dobles.
-- Un fallo ambiguo entre orders y catalog deja una intención persistente. Se debe reintentar **la misma transición**; otras transiciones y ediciones quedan bloqueadas hasta confirmar el resultado. No existe una transacción distribuida entre los dos esquemas.
-- El cliente ve sus propios pedidos. Admin/Operator ven todos; crear corresponde a Customer/Operator; edición y cambios de estado a Admin/Operator. Auditoría es de solo lectura para Admin/Auditor; reportes solo Admin.
-- Los servicios validan firma, issuer, audience y expiración. El BFF reenvía el access token. React ya no convierte usuarios sin roles o con rol `User` en administradores.
-- Orders persiste cambios y mensajes en la misma transacción. El outbox reintenta con backoff y exige confirmación de Kafka/RabbitMQ antes de eliminar el mensaje.
-- Report usa la versión de cada pedido para ignorar duplicados y eventos antiguos. Audit deduplica por `eventId`.
-- RabbitMQ tiene tres colas de trabajo, tres DLQ, exchanges direct/topic y ACK/NACK manual. Notify archiva mensajes DLQ en su volumen y los confirma después del archivo; para mostrar mensajes pendientes en la UI usar `DLQ_LOGGER_ENABLED=false`.
-
-## Preparación para AWS
-
-Ver [guía de despliegue](infra/docs/AWS.md), [contratos HTTP y eventos](infra/docs/CONTRATOS.md) y [matriz del caso](infra/docs/CUMPLIMIENTO.md).
-
-Para preparar el acceso temporal y los datos de la cuenta, ver [requisitos AWS](infra/docs/REQUISITOS_AWS.md). `infra/aws/deployment-inputs.example.json` resume los parámetros no secretos; es una ficha de preparación, no un archivo de parámetros CloudFormation.
-
-Los resultados locales y lo que falta probar en cloud están en [registro de validación](infra/docs/VALIDACION.md).
-
-`infra/aws/cloudformation.json` define tres EC2, RDS Oracle, grupos de seguridad, roles de EC2, ALB privado, VPC Link y API Gateway con authorizer JWT. Requiere una VPC y dos subredes privadas con acceso saliente. La variante `cloudformation-lab.json` reutiliza `LabInstanceProfile` y agrega dos subredes privadas y un NAT dentro de la VPC existente. Las plantillas instalan Docker/Compose; `scripts/deploy_lab.py` despliega las aplicaciones por SSM. Crear el stack genera costos.
-
-`infra/apps/compose.yml` agrupa los ocho microservicios y Mailpit en `ec2-apps`; solo publica el puerto del BFF. `infra/mq/compose.yml` y `infra/kafka/compose.yml` se ejecutan en sus EC2 correspondientes. Los esquemas Oracle se inicializan explícitamente; el perfil `aws` valida el esquema y no lo crea al iniciar. Cada servicio sigue siendo un proceso y una imagen independientes.
-
-## Límites del MVP
-
-RDS aloja cuatro usuarios/esquemas separados; cada servicio accede solo a su esquema. Las entidades JPA guardan documentos de dominio en CLOB y los endpoints filtran en memoria. Es funcional para la entrega; antes de crecer se necesitan tablas de dominio normalizadas, índices por fechas/estado, paginación y políticas de retención.
-
-Las entregas de mensajería son al menos una vez. La deduplicación de notify se guarda en un volumen persistente por comando. SMTP no ofrece una operación atómica con ese recibo: si el proceso cae después de enviar email y antes de escribir el recibo, el reintento puede duplicar el correo. Los tickets son archivos para cocina; no hay integración con una impresora física. Los PDF son comprobantes internos, sin integración tributaria. Se implementa email, no webpush (el caso permite email/push).
-
-Kafka corre como clúster de tres brokers con un ensemble de tres ZooKeeper en `ec2-kafka` (todos en la misma VM, por lo que no protege ante la pérdida del host). RabbitMQ corre como clúster de dos nodos (`rabbit1` en 5672 y `rabbit2` en 5673) en `ec2-mq`, formado con `classic_config` (`infra/mq/rabbitmq.conf`). Las seis colas son quorum con tamaño 2, replicadas en ambos nodos, y las aplicaciones se conectan a los dos. Con dos nodos ninguno tiene mayoría: si cae uno, las colas quorum quedan sin quórum hasta que vuelva; para tolerar la caída de un nodo se necesitan tres. Ambos nodos están en la misma VM, como Kafka. AMQP, Kafka y HTTP interno operan en red privada restringida por Security Groups. Kubernetes no forma parte de esta entrega.
-
-El front React se compila en una imagen nginx (`frontend-pedidos360/Dockerfile`, puerto 8081) que corre en `ec2-apps`. El ALB envía `/api/*` al BFF y el resto al front; API Gateway expone `GET /` y `GET /{proxy+}` sin JWT para los archivos estáticos, mientras `/api/*` sigue protegido por el JWT Authorizer. Así el front queda en HTTPS en el mismo origen que el API (output `WebUrl` del stack). En Entra hay que registrar `<WebUrl>redirect.html` como redirect URI de tipo SPA.
-
-El estado de las pruebas AWS se registra en `infra/docs/VALIDACION.md`. Mailpit recibe los correos de demostración dentro de `ec2-apps`, sin contratar un proveedor SMTP. React sigue siendo una diferencia explícita respecto del requisito Angular del documento.
+Pruebas del backend: `cd backend; .\mvnw.cmd -B -ntp verify` (usan H2 en modo Oracle y mocks de los brokers).
