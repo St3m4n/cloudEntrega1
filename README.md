@@ -1,6 +1,6 @@
 # Pedidos360
 
-Backend de entrega 2 preparado para tres EC2: aplicaciones, RabbitMQ y Kafka/Zookeeper. Usa RDS Oracle, API Gateway HTTP API y JWT de Microsoft Entra ID. El frontend se conserva en React por decisión del usuario.
+Versión final (entrega transversal) desplegada en tres EC2: aplicaciones más el front, un clúster RabbitMQ de dos nodos y un clúster Kafka de tres brokers con tres ZooKeeper. Usa RDS Oracle, API Gateway HTTP API y JWT de Microsoft Entra ID. El frontend se mantiene en React por decisión del usuario y se publica en AWS detrás del mismo API Gateway.
 
 La implementación activa está en `backend/` y el frontend React en `frontend-pedidos360/`. Los servicios reemplazados y la pantalla de laboratorio del prototipo se eliminaron; su versión anterior permanece en el historial Git. No hay migración automática de la base H2 anterior.
 
@@ -79,6 +79,8 @@ RDS aloja cuatro usuarios/esquemas separados; cada servicio accede solo a su esq
 
 Las entregas de mensajería son al menos una vez. La deduplicación de notify se guarda en un volumen persistente por comando. SMTP no ofrece una operación atómica con ese recibo: si el proceso cae después de enviar email y antes de escribir el recibo, el reintento puede duplicar el correo. Los tickets son archivos para cocina; no hay integración con una impresora física. Los PDF son comprobantes internos, sin integración tributaria. Se implementa email, no webpush (el caso permite email/push).
 
-Kafka corre como clúster de tres brokers con un ensemble de tres ZooKeeper en `ec2-kafka` (todos en la misma VM, por lo que no protege ante la pérdida del host). RabbitMQ sigue con una sola instancia; los volúmenes conservan datos al reiniciar contenedores, pero no hay alta disponibilidad ante pérdida del host. AMQP, Kafka y HTTP interno operan en red privada restringida por Security Groups. Los clústeres de la pauta final se dejan para entrega 3; Kubernetes no forma parte de esta entrega.
+Kafka corre como clúster de tres brokers con un ensemble de tres ZooKeeper en `ec2-kafka` (todos en la misma VM, por lo que no protege ante la pérdida del host). RabbitMQ corre como clúster de dos nodos (`rabbit1` en 5672 y `rabbit2` en 5673) en `ec2-mq`, formado con `classic_config` (`infra/mq/rabbitmq.conf`). Las seis colas son quorum con tamaño 2, replicadas en ambos nodos, y las aplicaciones se conectan a los dos. Con dos nodos ninguno tiene mayoría: si cae uno, las colas quorum quedan sin quórum hasta que vuelva; para tolerar la caída de un nodo se necesitan tres. Ambos nodos están en la misma VM, como Kafka. AMQP, Kafka y HTTP interno operan en red privada restringida por Security Groups. Kubernetes no forma parte de esta entrega.
+
+El front React se compila en una imagen nginx (`frontend-pedidos360/Dockerfile`, puerto 8081) que corre en `ec2-apps`. El ALB envía `/api/*` al BFF y el resto al front; API Gateway expone `GET /` y `GET /{proxy+}` sin JWT para los archivos estáticos, mientras `/api/*` sigue protegido por el JWT Authorizer. Así el front queda en HTTPS en el mismo origen que el API (output `WebUrl` del stack). En Entra hay que registrar `<WebUrl>redirect.html` como redirect URI de tipo SPA.
 
 El estado de las pruebas AWS se registra en `infra/docs/VALIDACION.md`. Mailpit recibe los correos de demostración dentro de `ec2-apps`, sin contratar un proveedor SMTP. React sigue siendo una diferencia explícita respecto del requisito Angular del documento.

@@ -25,12 +25,15 @@ async function llamarBff<T>(
   ruta: string,
   init: RequestInit = {},
 ): Promise<T> {
-  const base = import.meta.env.VITE_BFF_BASE_URL?.replace(/\/$/, '');
-  if (!base) {
+  // En AWS el front se sirve desde el mismo API Gateway, así que sin
+  // VITE_BFF_BASE_URL se usa el mismo origen. En desarrollo apunta al Gateway.
+  const configurada = import.meta.env.VITE_BFF_BASE_URL?.replace(/\/$/, '');
+  if (!configurada && import.meta.env.DEV) {
     throw new Error(
       'VITE_BFF_BASE_URL no está configurada. Revisa .env.local y reinicia Vite.',
     );
   }
+  const base = configurada || window.location.origin;
 
   const { accessToken } = await obtenerToken(instance, cuenta);
   const headers = new Headers(init.headers);
