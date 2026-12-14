@@ -1926,3 +1926,66 @@ code {
 .kafka-tabla.compacta td:nth-child(4) {
   white-space: normal;
 }
+
+/* ---------- Impresión / PDF de reportes ---------- */
+.solo-impresion {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body {
+    background: #fff;
+  }
+
+  .lateral,
+  .cabecera,
+  .encabezado-acciones,
+  .grafico-tabla,
+  .tooltip {
+    display: none !important;
+  }
+
+  .solo-impresion {
+    display: block;
+  }
+
+  .impresion-pie {
+    margin: -8px 0 0;
+    font-size: 0.85rem;
+    color: var(--texto-suave);
+  }
+
+  .app {
+    display: block;
+    min-height: 0;
+  }
+
+  .contenido {
+    max-width: none;
+    padding: 0;
+    gap: 14px;
+  }
+
+  .tarjeta {
+    box-shadow: none;
+    break-inside: avoid;
+  }
+
+  .kpis {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .rejilla-2 {
+    grid-template-columns: 1fr 1fr;
+  }
+}

@@ -25,11 +25,12 @@ export function AuditPage() {
   const llamar = useBff(); const [events, setEvents] = useState<Event[] | null>(null); const [error, setError] = useState(''); const [user, setUser] = useState(''); const [type, setType] = useState(''); const [from, setFrom] = useState(''); const [to, setTo] = useState(''); const [orderId, setOrderId] = useState(''); const [revision, setRevision] = useState(0);
   useEffect(() => {
     let active = true; const params = new URLSearchParams(); if (user) params.set('user', user); if (type) params.set('type', type); if (orderId) params.set('orderId', orderId); if (from) params.set('from', new Date(`${from}T00:00:00`).toISOString()); if (to) params.set('to', new Date(`${to}T23:59:59.999`).toISOString());
-    llamar<Event[]>(`/api/audit/events?${params}`).then(e => { if (active) { setEvents(e); setError(''); } }).catch(e => { if (active) setError(mensajeDe(e)); }); return () => { active = false; };
+    // La API entrega orden cronológico; se muestra lo más reciente primero.
+    llamar<Event[]>(`/api/audit/events?${params}`).then(e => { if (active) { setEvents([...e].reverse()); setError(''); } }).catch(e => { if (active) setError(mensajeDe(e)); }); return () => { active = false; };
   }, [llamar, user, type, from, to, orderId, revision]);
 
   return <>
-    <EncabezadoPagina titulo="Auditoría" descripcion="Historial de cada pedido: quién, qué, cuándo y desde dónde. Lo registra el @KafkaListener de audit.timeline."
+    <EncabezadoPagina titulo="Auditoría" descripcion="Historial de cada pedido: quién, qué, cuándo y desde dónde, del más reciente al más antiguo. Lo registra el @KafkaListener de audit.timeline."
       acciones={events && <span className="chip neutro">{events.length} {events.length === 1 ? 'evento' : 'eventos'}</span>} />
     <div className="filtros">
       <label>Usuario (ID o correo) <input value={user} onChange={e => setUser(e.target.value)} placeholder="Todos" /></label>

@@ -22,6 +22,8 @@ const TRAZOS = {
   editar: 'M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4',
   basura: 'M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3',
   flecha: 'M5 12h14m-6-6 6 6-6 6',
+  descargar: 'M12 4v11m-5-5 5 5 5-5M5 20h14',
+  imprimir: 'M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7v-7Z',
 } as const;
 
 export type NombreIcono = keyof typeof TRAZOS;
