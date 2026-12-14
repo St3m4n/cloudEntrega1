@@ -25,7 +25,7 @@
   "frontend": {
     "origin": "http://localhost:5173",
     "redirectUri": "http://localhost:5173/redirect.html",
-    "deployToAws": false
+    "deployToAws": true
   },
   "notifications": {
     "mode": "mailpit",
@@ -35,6 +35,6 @@
   },
   "lab": {
     "stackName": "pedidos360-lab",
-    "imageTag": "mvp-20261008"
+    "imageTag": "REPLACE_IMAGE_TAG"
   }
 }

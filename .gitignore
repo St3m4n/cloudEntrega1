@@ -13,3 +13,6 @@ info/tenant.txt
 **/.terraform/
 **/*.tfvars
 tmp/
+
+# Material de evaluación y presentación (solo local)
+privado/
