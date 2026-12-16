@@ -77,7 +77,11 @@
         "SMTP_HOST": "mailpit",
         "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}",
         "RABBIT_QUORUM_SIZE": "2",
-        "APP_RABBIT_QUORUM_SIZE": "2"
+        "APP_RABBIT_QUORUM_SIZE": "2",
+        "SPRING_PROFILES_ACTIVE": "aws",
+        "DB_URL": "jdbc:oracle:thin:@//oracle:1521/FREEPDB1",
+        "DB_USER": "P360_CATALOG",
+        "DB_PASSWORD": "${DB_SCHEMA_PASSWORD:?set schema password}"
       },
       "ports": [
         "127.0.0.1:8082:8082"
@@ -97,6 +101,9 @@
         },
         "init-topics": {
           "condition": "service_completed_successfully"
+        },
+        "oracle": {
+          "condition": "service_healthy"
         }
       }
     },
@@ -127,7 +134,11 @@
         "SMTP_HOST": "mailpit",
         "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}",
         "RABBIT_QUORUM_SIZE": "2",
-        "APP_RABBIT_QUORUM_SIZE": "2"
+        "APP_RABBIT_QUORUM_SIZE": "2",
+        "SPRING_PROFILES_ACTIVE": "aws",
+        "DB_URL": "jdbc:oracle:thin:@//oracle:1521/FREEPDB1",
+        "DB_USER": "P360_ORDERS",
+        "DB_PASSWORD": "${DB_SCHEMA_PASSWORD:?set schema password}"
       },
       "ports": [
         "127.0.0.1:8083:8083"
@@ -147,6 +158,9 @@
         },
         "init-topics": {
           "condition": "service_completed_successfully"
+        },
+        "oracle": {
+          "condition": "service_healthy"
         }
       }
     },
@@ -177,7 +191,11 @@
         "SMTP_HOST": "mailpit",
         "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}",
         "RABBIT_QUORUM_SIZE": "2",
-        "APP_RABBIT_QUORUM_SIZE": "2"
+        "APP_RABBIT_QUORUM_SIZE": "2",
+        "SPRING_PROFILES_ACTIVE": "aws",
+        "DB_URL": "jdbc:oracle:thin:@//oracle:1521/FREEPDB1",
+        "DB_USER": "P360_AUDIT",
+        "DB_PASSWORD": "${DB_SCHEMA_PASSWORD:?set schema password}"
       },
       "ports": [
         "127.0.0.1:8084:8084"
@@ -197,6 +215,9 @@
         },
         "init-topics": {
           "condition": "service_completed_successfully"
+        },
+        "oracle": {
+          "condition": "service_healthy"
         }
       }
     },
@@ -227,7 +248,11 @@
         "SMTP_HOST": "mailpit",
         "CORS_ORIGINS": "${CORS_ORIGINS:-http://localhost:5173}",
         "RABBIT_QUORUM_SIZE": "2",
-        "APP_RABBIT_QUORUM_SIZE": "2"
+        "APP_RABBIT_QUORUM_SIZE": "2",
+        "SPRING_PROFILES_ACTIVE": "aws",
+        "DB_URL": "jdbc:oracle:thin:@//oracle:1521/FREEPDB1",
+        "DB_USER": "P360_REPORT",
+        "DB_PASSWORD": "${DB_SCHEMA_PASSWORD:?set schema password}"
       },
       "ports": [
         "127.0.0.1:8085:8085"
@@ -247,6 +272,9 @@
         },
         "init-topics": {
           "condition": "service_completed_successfully"
+        },
+        "oracle": {
+          "condition": "service_healthy"
         }
       }
     },
@@ -692,6 +720,31 @@
         "kafka2",
         "kafka3"
       ]
+    },
+    "oracle": {
+      "image": "gvenzl/oracle-free:23-slim-faststart",
+      "restart": "unless-stopped",
+      "environment": {
+        "ORACLE_PASSWORD": "${ORACLE_PASSWORD:?set oracle admin password}",
+        "APP_SCHEMA_PASSWORD": "${DB_SCHEMA_PASSWORD:?set schema password}"
+      },
+      "ports": [
+        "127.0.0.1:${ORACLE_HOST_PORT:-1522}:1521"
+      ],
+      "volumes": [
+        "oracle-data:/opt/oracle/oradata",
+        "../db/local-init:/container-entrypoint-initdb.d:ro"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "healthcheck.sh"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 60,
+        "start_period": "30s"
+      }
     }
   },
   "volumes": {
@@ -713,6 +766,7 @@
     "zk3-log": {},
     "kafka1": {},
     "kafka2": {},
-    "kafka3": {}
+    "kafka3": {},
+    "oracle-data": {}
   }
 }

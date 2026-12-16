@@ -79,6 +79,13 @@ for name,_ in services:
     env=local['services'][name]['environment'];env['RABBIT_ADDRESSES']=','.join(f'rabbit{i}:5672' for i in RABBIT_NODES);env['RABBIT_QUORUM_SIZE']=str(len(RABBIT_NODES));env['APP_RABBIT_QUORUM_SIZE']=str(len(RABBIT_NODES));env['RABBIT_MANAGEMENT_URL']='http://rabbit1:15672';env['KAFKA_BOOTSTRAP_SERVERS']=bootstrap
     local['services'][name]['depends_on']={**{f'rabbit{i}':{'condition':'service_healthy'} for i in RABBIT_NODES},'init-topics':{'condition':'service_completed_successfully'}}
 local['services']['bff']['ports']=['127.0.0.1:${BFF_HOST_PORT:-8080}:8080']
+# Oracle local (mismo motor que RDS): un esquema por servicio con datos, creado por infra/db/local-init.
+local['services']['oracle']={'image':'gvenzl/oracle-free:23-slim-faststart','restart':'unless-stopped','environment':{'ORACLE_PASSWORD':'${ORACLE_PASSWORD:?set oracle admin password}','APP_SCHEMA_PASSWORD':'${DB_SCHEMA_PASSWORD:?set schema password}'},'ports':['127.0.0.1:${ORACLE_HOST_PORT:-1522}:1521'],'volumes':['oracle-data:/opt/oracle/oradata','../db/local-init:/container-entrypoint-initdb.d:ro'],'healthcheck':{'test':['CMD','healthcheck.sh'],'interval':'10s','timeout':'5s','retries':60,'start_period':'30s'}}
+local['volumes']['oracle-data']={}
+for name in ('catalog','orders','audit','report'):
+    env=local['services'][name]['environment']
+    env.update({'SPRING_PROFILES_ACTIVE':'aws','DB_URL':'jdbc:oracle:thin:@//oracle:1521/FREEPDB1','DB_USER':'P360_'+name.upper(),'DB_PASSWORD':'${DB_SCHEMA_PASSWORD:?set schema password}'})
+    local['services'][name]['depends_on']['oracle']={'condition':'service_healthy'}
 write('infra/local/compose.yml',local)
 
 # Existing VPC/subnets are supplied by the operator. No AWS operation is performed.

@@ -9,6 +9,11 @@ Corre en ec2-apps con el venv que dejó init-db (trae oracledb) y lee las creden
   seed_demo.py sembrar   -> inserta productos, pedidos y sus eventos en el outbox
   seed_demo.py limpiar   -> borra todo lo sembrado (pedidos, proyecciones, auditoría, productos)
 
+En local (Oracle en Docker), indicar el .env local y la base publicada en el equipo:
+
+  $env:P360_ENV='infra/local/.env'; $env:P360_DSN='localhost:1522/FREEPDB1'
+  python scripts/seed_demo.py sembrar
+
 Los pedidos se guardan en P360_ORDERS junto con sus eventos en el outbox. El publicador
 real del servicio de pedidos los envía a Kafka (orders.events y audit.timeline) y los
 @KafkaListener de reportes y auditoría los procesan como cualquier otro pedido.
@@ -29,15 +34,15 @@ MODO = sys.argv[1] if len(sys.argv) > 1 else 'plan'
 ORIGEN = 'seed-demo'
 
 env = {}
-for linea in open('/opt/pedidos360/apps/.env', encoding='utf-8'):
+for linea in open(os.environ.get('P360_ENV', '/opt/pedidos360/apps/.env'), encoding='utf-8'):
     if '=' in linea:
         k, v = linea.rstrip('\n').split('=', 1)
         env[k] = v
-DSN = env['DB_URL'].split('@//', 1)[1]
+DSN = os.environ.get('P360_DSN') or env['DB_URL'].split('@//', 1)[1]
 
 
 def conectar(esquema):
-    return oracledb.connect(user='P360_' + esquema, password=env[esquema + '_DB_PASSWORD'], dsn=DSN)
+    return oracledb.connect(user='P360_' + esquema, password=env.get(esquema + '_DB_PASSWORD') or env['DB_SCHEMA_PASSWORD'], dsn=DSN)
 
 
 def leer(esquema, kind):

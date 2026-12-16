@@ -278,15 +278,24 @@ Los repositorios de ECR se conservan para volver a levantar el entorno sin recon
 Requiere Docker con unos 10-12 GB de memoria libre.
 
 ```powershell
-Copy-Item infra/local/.env.example infra/local/.env   # completar issuer, audiencia y credenciales locales
+Copy-Item infra/local/.env.example infra/local/.env   # completar issuer, audiencia y contraseñas locales
 docker compose --env-file infra/local/.env -f infra/local/compose.yml up -d --build
 ```
 
-Levanta los ocho servicios, el clúster RabbitMQ, ZooKeeper, los brokers Kafka, Kafka UI y Mailpit. Para el front:
+Levanta los ocho servicios, Oracle Database Free (los cuatro esquemas `P360_*` en `localhost:1522/FREEPDB1`, creados por `infra/db/local-init`), el clúster RabbitMQ de dos nodos, los tres ZooKeeper, los tres brokers Kafka, Kafka UI y Mailpit.
+
+| Panel | URL |
+|---|---|
+| BFF | http://localhost:8080 (o el `BFF_HOST_PORT` elegido) |
+| RabbitMQ Management | http://localhost:15672 y http://localhost:15673 |
+| Kafka UI | http://localhost:8090 |
+| Mailpit | http://localhost:8025 |
+
+Para el front:
 
 ```powershell
 cd frontend-pedidos360
-Copy-Item .env.example .env.local   # IDs de Entra y VITE_BFF_BASE_URL=http://localhost:8080
+Copy-Item .env.example .env.local   # IDs de Entra y VITE_BFF_BASE_URL=http://localhost:<BFF_HOST_PORT>
 npm ci
 npm run dev
 ```

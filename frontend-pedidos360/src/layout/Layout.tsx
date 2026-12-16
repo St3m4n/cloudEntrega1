@@ -6,6 +6,11 @@ import { useCuenta } from '../bff';
 import { Icono, Logo } from '../components/Icono';
 import { SECCIONES } from '../rutas';
 
+// Contra un BFF local (docker compose) se muestra el entorno local; publicado, el de AWS.
+const ENTORNO = /localhost|127\.0\.0\.1/.test(import.meta.env.VITE_BFF_BASE_URL ?? '')
+  ? 'Local · Docker'
+  : 'AWS · us-east-1';
+
 function iniciales(nombre: string): string {
   return nombre
     .split(/\s+/)
@@ -58,7 +63,7 @@ export function Layout() {
         </nav>
         <div className="lateral-pie">
           <span className="punto-vivo" aria-hidden="true" />
-          AWS · us-east-1
+          {ENTORNO}
         </div>
       </aside>
       <div className="principal">
